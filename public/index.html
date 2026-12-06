@@ -12,7 +12,10 @@
   <header class="header">
     <div class="wrap header-inner">
       <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> PRESENT BINGO</a>
-      <span id="connection" class="connection" aria-live="polite" hidden></span>
+      <div class="header-tools">
+        <button id="sound" class="sound-switch" type="button" aria-pressed="false" hidden>効果音 OFF</button>
+        <span id="connection" class="connection" aria-live="polite" hidden></span>
+      </div>
     </div>
   </header>
   <main id="app" class="wrap"><p class="notice">読み込み中…</p></main>
@@ -88,7 +91,7 @@
       <div class="game-side">
         <section class="draw-panel" aria-labelledby="draw-title">
           <h2 id="draw-title">最新の番号</h2>
-          <div class="number-line" aria-live="polite">
+          <div id="ball" class="number-line" aria-live="polite">
             <span id="ball-letter" class="ball-letter" hidden></span>
             <span id="latest" class="latest">—</span>
           </div>
@@ -131,6 +134,14 @@
           <p id="roster-empty" class="empty">参加リンクからの入室を待っています。</p>
           <ul id="player-list" class="results"></ul>
         </section>
+      </div>
+    </div>
+
+    <div id="celebration" class="celebration" hidden>
+      <div id="confetti" class="confetti" aria-hidden="true"></div>
+      <div class="celebration-message" role="status">
+        <strong id="celebration-title"></strong>
+        <span id="celebration-detail"></span>
       </div>
     </div>
 

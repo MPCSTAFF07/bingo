@@ -1,5 +1,7 @@
 const app = document.querySelector('#app');
 const connection = document.querySelector('#connection');
+const soundButton = document.querySelector('#sound');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const roomPath = /^\/(join|host)\/([A-F0-9]{12})\/?$/i.exec(location.pathname);
 const byId = (id) => document.getElementById(id);
 
@@ -83,6 +85,99 @@ function drawLabel(number) {
   return `${'BINGO'[Math.floor((number - 1) / 15)]}-${number}`;
 }
 
+const sounds = {
+  start: [392, 523, 659, 784],
+  draw: [220, 294, 392, 587],
+  reach: [523, 659, 880],
+  bingo: [523, 659, 784, 1047, 1319],
+  finish: [784, 659, 523],
+};
+let audio;
+soundButton.addEventListener('click', async () => {
+  if (soundButton.getAttribute('aria-pressed') === 'true') {
+    soundButton.setAttribute('aria-pressed', 'false');
+    soundButton.textContent = '効果音 OFF';
+    return;
+  }
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    await audio.resume();
+    soundButton.setAttribute('aria-pressed', 'true');
+    soundButton.textContent = '効果音 ON';
+    playEffect('draw');
+  } catch {
+    soundButton.textContent = '効果音を再生できません';
+  }
+});
+
+function playEffect(kind) {
+  if (audio?.state !== 'running' || soundButton.getAttribute('aria-pressed') !== 'true' || document.hidden) return;
+  for (const [index, frequency] of sounds[kind].entries()) {
+    const start = audio.currentTime + index * .075;
+    const oscillator = audio.createOscillator();
+    const volume = audio.createGain();
+    oscillator.frequency.value = frequency;
+    oscillator.type = 'triangle';
+    volume.gain.setValueAtTime(.001, start);
+    volume.gain.exponentialRampToValueAtTime(.13, start + .012);
+    volume.gain.exponentialRampToValueAtTime(.001, start + .19);
+    oscillator.connect(volume).connect(audio.destination);
+    oscillator.start(start);
+    oscillator.stop(start + .2);
+  }
+}
+
+let celebrationTimer;
+function celebrate(kind, title, detail = '') {
+  const overlay = byId('celebration');
+  const confetti = byId('confetti');
+  clearTimeout(celebrationTimer);
+  overlay.hidden = false;
+  overlay.dataset.kind = kind;
+  byId('celebration-title').textContent = title;
+  byId('celebration-detail').textContent = detail;
+  confetti.replaceChildren();
+  if (!reducedMotion.matches) {
+    const message = overlay.querySelector('.celebration-message');
+    message.getAnimations().forEach((animation) => animation.cancel());
+    message.animate([
+      { opacity: 0, transform: 'translateY(32px) scale(.6) rotate(-8deg)' },
+      { opacity: 1, transform: 'translateY(-7px) scale(1.06) rotate(1deg)', offset: .68 },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 520, easing: 'cubic-bezier(.2,.8,.25,1)' });
+    if (kind === 'bingo' || kind === 'start') {
+      const count = kind === 'bingo' ? 48 : 24;
+      for (let index = 0; index < count; index++) {
+        const piece = document.createElement('i');
+        confetti.append(piece);
+        const x = (Math.random() - .5) * 155;
+        const y = Math.random() * 44 + 40;
+        piece.animate([
+          { transform: 'translateY(0) scale(.35)', opacity: 1 },
+          { transform: `translate(${x * .55}vw, ${-y * .46}vh) rotate(180deg)`, opacity: 1, offset: .42 },
+          { transform: `translate(${x}vw, ${y}vh) rotate(${720 + index * 19}deg)`, opacity: 0 },
+        ], { duration: 1000 + Math.random() * 850, fill: 'forwards', easing: 'cubic-bezier(.2,.55,.65,1)' });
+      }
+    }
+  }
+  playEffect(kind);
+  celebrationTimer = setTimeout(() => {
+    overlay.hidden = true;
+    confetti.replaceChildren();
+  }, kind === 'bingo' ? 3300 : 2150);
+}
+
+function animateDraw() {
+  if (reducedMotion.matches) return;
+  const ball = byId('ball');
+  ball.getAnimations().forEach((animation) => animation.cancel());
+  ball.animate([
+    { opacity: .05, transform: 'translateY(30%) scale(.25) rotate(-36deg)' },
+    { opacity: 1, transform: 'translateY(-8%) scale(1.16) rotate(7deg)', offset: .58 },
+    { opacity: 1, transform: 'none' },
+  ], { duration: 570, easing: 'cubic-bezier(.18,.65,.3,1)' });
+}
+
 function renderCard(state) {
   const { me, phase } = state;
   byId('card-name').textContent = me.name;
@@ -116,6 +211,7 @@ function renderGame(state, host) {
   const { phase, draws, winners } = state;
   const last = draws.at(-1);
   byId('draw-count').textContent = `${draws.length} / 75 球`;
+  byId('ball').dataset.letter = last ? drawLabel(last)[0] : '';
   byId('latest').textContent = last ? String(last).padStart(2, '0') : '—';
   byId('ball-letter').textContent = last ? drawLabel(last)[0] : '';
   byId('ball-letter').hidden = !last;
@@ -176,6 +272,7 @@ function mountRoom(host, code) {
   byId('card-panel').hidden = host;
   byId('game').classList.toggle('player-layout', !host);
   connection.hidden = false;
+  soundButton.hidden = false;
 
   let state;
   let busy = false;
@@ -208,10 +305,24 @@ function mountRoom(host, code) {
     byId('join-message').hidden = state.phase !== 'lobby';
     if (joined && (!previous || next.revision !== previous.revision || Boolean(next.me) !== Boolean(previous.me))) {
       renderGame(state, host);
-      if (state.draws.length > (previous?.draws.length ?? state.draws.length)) {
-        byId('latest').getAnimations().forEach((animation) => animation.cancel());
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          byId('latest').animate([{ opacity: 0.3, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], 210);
+      if (previous && (host || previous.me)) {
+        const drew = next.draws.length > previous.draws.length;
+        const newWinners = next.winners.slice(previous.winners.length);
+        if (drew) animateDraw();
+        if (next.me?.winningDraw && !previous.me?.winningDraw) {
+          celebrate('bingo', 'BINGO!', `${next.me.name} さん、ビンゴ達成！`);
+        } else if (newWinners.length) {
+          const names = newWinners.slice(0, 3).map(({ name }) => name).join('、');
+          const extra = newWinners.length > 3 ? ` ほか${newWinners.length - 3}人` : '';
+          celebrate('bingo', 'BINGO!', `${names}${extra} がビンゴ達成！`);
+        } else if (next.phase === 'playing' && previous.phase === 'lobby') {
+          celebrate('start', 'START!', 'ビンゴ抽選を開始');
+        } else if (next.phase === 'finished' && previous.phase === 'playing') {
+          celebrate('finish', 'FINISH!', `ビンゴ達成者 ${next.winners.length} 人`);
+        } else if (next.me?.reach && !previous.me?.reach) {
+          celebrate('reach', 'リーチ！', 'あと1マスでビンゴ');
+        } else if (drew) {
+          playEffect('draw');
         }
       }
     }
@@ -242,6 +353,7 @@ function mountRoom(host, code) {
       if ([403, 404].includes(response.status)) {
         const data = await response.json();
         connection.hidden = true;
+        soundButton.hidden = true;
         note(data.error);
         return;
       }
