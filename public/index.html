@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2e9">
+  <title>プレゼントビンゴ</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> PRESENT BINGO</a>
+      <span id="connection" class="connection" aria-live="polite" hidden></span>
+    </div>
+  </header>
+  <main id="app" class="wrap"><p class="notice">読み込み中…</p></main>
+  <noscript><p class="wrap notice">ビンゴに参加するにはJavaScriptを有効にしてください。</p></noscript>
+
+  <template id="home">
+    <div class="home-layout">
+      <section class="home-copy">
+        <h1>プレゼント<span>ビンゴ</span></h1>
+        <p class="intro">抽選会を作成して、参加リンクを共有。</p>
+        <form id="create-form" class="form">
+          <label for="title">イベント名</label>
+          <input id="title" name="title" placeholder="プレゼント抽選会" maxlength="60" required>
+          <div id="create-key-field" class="extra-field" hidden>
+            <label for="create-key">主催者用の作成キー</label>
+            <input id="create-key" name="createKey" type="password" maxlength="200">
+          </div>
+          <button class="button primary" type="submit">ビンゴを作成 <span aria-hidden="true">↗</span></button>
+          <p class="form-error" role="alert" hidden></p>
+        </form>
+      </section>
+      <div class="ticket" aria-hidden="true">
+        <div class="ticket-header"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>
+        <div class="ticket-grid">
+          <span>03</span><span class="printed">18</span><span>36</span><span>54</span><span>71</span>
+          <span>11</span><span>22</span><span>40</span><span class="printed">48</span><span>66</span>
+          <span class="printed">07</span><span>27</span><span class="printed">★</span><span>57</span><span>73</span>
+          <span>14</span><span>19</span><span>44</span><span>51</span><span class="printed">62</span>
+          <span>02</span><span>30</span><span class="printed">32</span><span>59</span><span>69</span>
+        </div>
+        <div class="ticket-ball">27</div>
+      </div>
+    </div>
+  </template>
+
+  <template id="room">
+    <section class="room-header">
+      <div>
+        <p id="room-role" class="eyebrow"></p>
+        <h1 id="room-title"></h1>
+      </div>
+      <div class="room-meta">
+        <span id="phase" class="phase"></span>
+        <span id="player-count"></span>
+      </div>
+    </section>
+    <p id="room-error" class="notice error" role="alert" hidden></p>
+    <div id="join-section" class="join-layout" hidden>
+      <section class="panel join-panel">
+        <h2 id="join-heading">ビンゴに参加</h2>
+        <p id="join-message">ニックネームを入れると、自分のカードが発行されます。</p>
+        <form id="join-form" class="form">
+          <label for="name">ニックネーム</label>
+          <input id="name" name="name" autocomplete="nickname" maxlength="24" required>
+          <button class="button primary" type="submit">カードを受け取る <span aria-hidden="true">↗</span></button>
+          <p class="form-error" role="alert" hidden></p>
+        </form>
+      </section>
+    </div>
+
+    <section id="share" class="share" hidden>
+      <div>
+        <label for="invite-link">参加リンク</label>
+        <input id="invite-link" type="url" readonly>
+      </div>
+      <button id="copy-invite" class="button primary" type="button">参加リンクをコピー</button>
+      <button id="copy-host" class="button secondary" type="button">主催者用リンクをコピー</button>
+      <p id="copy-status" class="copy-status" role="status" hidden></p>
+      <input id="copy-fallback" type="url" aria-label="共有用リンク" readonly hidden>
+    </section>
+
+    <div id="game" class="game-layout" hidden>
+      <div class="game-side">
+        <section class="draw-panel" aria-labelledby="draw-title">
+          <h2 id="draw-title">最新の番号</h2>
+          <div class="number-line" aria-live="polite">
+            <span id="ball-letter" class="ball-letter" hidden></span>
+            <span id="latest" class="latest">—</span>
+          </div>
+          <span id="draw-count" class="draw-count"></span>
+          <p id="draw-message" class="draw-message" hidden></p>
+          <div id="controls" class="controls" hidden>
+            <button id="start" class="button primary" type="button">ビンゴを開始</button>
+            <button id="draw" class="button primary" type="button" hidden>次の番号を引く</button>
+            <button id="finish" class="button finish" type="button" hidden>抽選を終了</button>
+          </div>
+        </section>
+        <section class="panel recent" aria-labelledby="recent-title">
+          <h2 id="recent-title">抽選履歴</h2>
+          <p id="history-empty" class="empty">まだ番号は引かれていません。</p>
+          <ol id="history" class="history" aria-label="新しい順の抽選履歴"></ol>
+        </section>
+      </div>
+
+      <div class="game-main">
+        <section id="card-panel" class="panel card-panel" aria-labelledby="card-title" hidden>
+          <div class="panel-heading">
+            <div><h2 id="card-title">あなたのカード</h2><p id="card-name"></p></div>
+            <span id="card-status" class="card-status" role="status"></span>
+          </div>
+          <table class="card" aria-label="5×5のビンゴカード">
+            <thead><tr><th scope="col">B</th><th scope="col">I</th><th scope="col">N</th><th scope="col">G</th><th scope="col">O</th></tr></thead>
+            <tbody id="card-grid"></tbody>
+          </table>
+          <p class="card-legend"><span></span> 抽選された番号は自動でマークされます。</p>
+        </section>
+
+        <section class="panel winners" aria-labelledby="winners-title">
+          <div class="panel-heading"><h2 id="winners-title">ビンゴ達成者</h2><span id="winner-count" class="count"></span></div>
+          <p id="winners-empty" class="empty">まだビンゴ達成者はいません。</p>
+          <ol id="winner-list" class="results"></ol>
+        </section>
+
+        <section id="roster" class="panel roster" aria-labelledby="roster-title" hidden>
+          <div class="panel-heading"><h2 id="roster-title">参加者</h2><span id="reach-count" class="count"></span></div>
+          <p id="roster-empty" class="empty">参加リンクからの入室を待っています。</p>
+          <ul id="player-list" class="results"></ul>
+        </section>
+      </div>
+    </div>
+
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message"></p>
+        <div class="dialog-actions">
+          <button class="button secondary" value="cancel" autofocus>戻る</button>
+          <button id="confirm-action" class="button primary" value="confirm"></button>
+        </div>
+      </form>
+    </dialog>
+  </template>
+</body>
+</html>

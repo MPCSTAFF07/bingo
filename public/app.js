@@ -1,0 +1,381 @@
+const app = document.querySelector('#app');
+const connection = document.querySelector('#connection');
+const roomPath = /^\/(join|host)\/([A-F0-9]{12})\/?$/i.exec(location.pathname);
+const byId = (id) => document.getElementById(id);
+
+function showTemplate(id) {
+  app.replaceChildren(byId(id).content.cloneNode(true));
+}
+
+function note(message) {
+  const paragraph = document.createElement('p');
+  paragraph.className = 'notice';
+  paragraph.textContent = message;
+  app.replaceChildren(paragraph);
+}
+
+async function json(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || '操作を続けられませんでした。');
+  return data;
+}
+
+function post(url, data, secret) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (secret) headers.Authorization = `Bearer ${secret}`;
+  return json(url, { method: 'POST', headers, body: JSON.stringify(data) });
+}
+
+function submit(form, callback) {
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    const errorBox = form.querySelector('.form-error');
+    const fields = Object.fromEntries(new FormData(form));
+    button.disabled = true;
+    errorBox.hidden = true;
+    try {
+      await callback(fields);
+    } catch (error) {
+      errorBox.hidden = false;
+      errorBox.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function mountHome() {
+  showTemplate('home');
+  byId('title').value = 'プレゼント抽選会';
+  json('/api/config').then(({ requiresCreateKey }) => {
+    byId('create-key-field').hidden = !requiresCreateKey;
+    byId('create-key').required = requiresCreateKey;
+  }).catch(() => {});
+  submit(byId('create-form'), async (fields) => {
+    const { code, secret } = await post('/api/rooms', fields);
+    location.assign(`/host/${code}#${secret}`);
+  });
+}
+
+const phaseLabels = { lobby: '参加受付中', playing: '抽選中', finished: '終了' };
+
+function row(main, detail, badge) {
+  const item = document.createElement('li');
+  if (badge) {
+    const rank = document.createElement('span');
+    rank.className = 'rank';
+    rank.textContent = badge;
+    item.append(rank);
+  }
+  const name = document.createElement('span');
+  name.className = 'result-name';
+  name.textContent = main;
+  const info = document.createElement('span');
+  info.className = 'result-detail';
+  info.textContent = detail;
+  item.append(name, info);
+  return item;
+}
+
+function drawLabel(number) {
+  return `${'BINGO'[Math.floor((number - 1) / 15)]}-${number}`;
+}
+
+function renderCard(state) {
+  const { me, phase } = state;
+  byId('card-name').textContent = me.name;
+  const status = byId('card-status');
+  status.hidden = !me.winningDraw && !me.reach && phase !== 'lobby';
+  status.dataset.kind = me.winningDraw ? 'bingo' : me.reach ? 'reach' : 'waiting';
+  status.textContent = me.winningDraw ? 'BINGO!' : me.reach ? 'リーチ' : '開始待ち';
+  const called = new Set(state.draws);
+  const winning = new Set(me.winningCells);
+  const rows = Array.from({ length: 5 }, (_, index) => {
+    const row = document.createElement('tr');
+    for (let column = 0; column < 5; column++) {
+      const cell = index * 5 + column;
+      const number = me.card[cell];
+      const square = document.createElement('td');
+      square.textContent = number === 0 ? 'FREE' : number;
+      const marked = number === 0 || called.has(number);
+      square.classList.toggle('marked', marked);
+      square.classList.toggle('free', number === 0);
+      square.classList.toggle('winning', winning.has(cell));
+      square.classList.toggle('latest-mark', marked && number === state.draws.at(-1));
+      square.setAttribute('aria-label', `${square.textContent}${marked ? '、マーク済み' : ''}${winning.has(cell) ? '、ビンゴ成立' : ''}`);
+      row.append(square);
+    }
+    return row;
+  });
+  byId('card-grid').replaceChildren(...rows);
+}
+
+function renderGame(state, host) {
+  const { phase, draws, winners } = state;
+  const last = draws.at(-1);
+  byId('draw-count').textContent = `${draws.length} / 75 球`;
+  byId('latest').textContent = last ? String(last).padStart(2, '0') : '—';
+  byId('ball-letter').textContent = last ? drawLabel(last)[0] : '';
+  byId('ball-letter').hidden = !last;
+
+  const message = phase === 'lobby'
+    ? host ? '開始すると参加受付が締め切られます。' : '主催者が開始するまでお待ちください。'
+    : phase === 'finished' ? '抽選は終了しました。' : '';
+  byId('draw-message').textContent = message;
+  byId('draw-message').hidden = !message;
+
+  byId('history-empty').hidden = Boolean(last);
+  byId('history').replaceChildren(...[...draws].reverse().map((number) => {
+    const item = document.createElement('li');
+    item.textContent = drawLabel(number);
+    return item;
+  }));
+
+  byId('winner-count').textContent = `${winners.length} 人`;
+  byId('winners-empty').hidden = winners.length > 0;
+  byId('winner-list').replaceChildren(...winners.map((winner) => row(
+    winner.name, `${winner.draw}球目 · ${drawLabel(winner.ball)}`, `${winner.rank}位`,
+  )));
+
+  if (host) {
+    byId('reach-count').textContent = `リーチ ${state.reachCount} 人`;
+    byId('roster-empty').hidden = state.players.length > 0;
+    byId('player-list').replaceChildren(...state.players.map((player) => row(
+      player.name, player.winningDraw ? 'BINGO' : player.reach ? 'リーチ' : '参加中',
+    )));
+  } else {
+    renderCard(state);
+  }
+}
+
+function mountRoom(host, code) {
+  const storageKey = `bingo:host:${code}`;
+  const fragment = location.hash.slice(1);
+  let secret = '';
+  if (host) {
+    const hasFragment = /^[A-Za-z0-9_-]{43}$/.test(fragment);
+    try {
+      if (hasFragment) sessionStorage.setItem(storageKey, fragment);
+      secret = sessionStorage.getItem(storageKey) || '';
+      if (hasFragment && secret === fragment) history.replaceState(null, '', location.pathname);
+    } catch {
+      secret = hasFragment ? fragment : '';
+    }
+    if (!secret) return note('ルーム作成時に発行された主催者用リンクを開いてください。');
+  }
+
+  const root = `/api/rooms/${code}`;
+  showTemplate('room');
+  byId('room-role').textContent = host ? '主催者画面' : '参加者画面';
+  byId('room-title').textContent = '読み込み中…';
+  byId('share').hidden = !host;
+  byId('controls').hidden = !host;
+  byId('roster').hidden = !host;
+  byId('card-panel').hidden = host;
+  byId('game').classList.toggle('player-layout', !host);
+  connection.hidden = false;
+
+  let state;
+  let busy = false;
+
+  function actions() {
+    if (!host || !state) return;
+    const { phase, playerCount } = state;
+    byId('start').hidden = phase !== 'lobby';
+    byId('start').disabled = busy || !playerCount;
+    byId('draw').hidden = phase !== 'playing';
+    byId('draw').disabled = busy;
+    byId('finish').hidden = phase !== 'playing';
+    byId('finish').disabled = busy;
+  }
+
+  function render(next) {
+    if (state && next.revision < state.revision) return;
+    const previous = state;
+    state = next;
+    byId('room-title').textContent = state.title;
+    document.title = `${state.title} | プレゼントビンゴ`;
+    byId('phase').textContent = phaseLabels[state.phase];
+    byId('phase').dataset.phase = state.phase;
+    byId('player-count').textContent = `${state.playerCount} 人参加`;
+    const joined = host || Boolean(state.me);
+    byId('game').hidden = !joined;
+    byId('join-section').hidden = joined;
+    byId('join-form').hidden = state.phase !== 'lobby';
+    byId('join-heading').textContent = state.phase === 'lobby' ? 'ビンゴに参加' : '参加受付は終了しました';
+    byId('join-message').hidden = state.phase !== 'lobby';
+    if (joined && (!previous || next.revision !== previous.revision || Boolean(next.me) !== Boolean(previous.me))) {
+      renderGame(state, host);
+      if (state.draws.length > (previous?.draws.length ?? state.draws.length)) {
+        byId('latest').getAnimations().forEach((animation) => animation.cancel());
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          byId('latest').animate([{ opacity: 0.3, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], 210);
+        }
+      }
+    }
+    actions();
+  }
+
+  let controller;
+  let retry;
+  let stopped = false;
+
+  function setConnection(label, live = false) {
+    connection.textContent = label;
+    connection.classList.toggle('live', live);
+  }
+
+  async function connect() {
+    if (stopped) return;
+    setConnection(state ? '再接続中' : '接続中');
+    const attempt = new AbortController();
+    controller = attempt;
+    let received = false;
+    const timeout = setTimeout(() => attempt.abort(), 12_000);
+    try {
+      const headers = secret ? { Authorization: `Bearer ${secret}` } : {};
+      const response = await fetch(`${root}/events${host ? '?role=host' : ''}`, {
+        headers, signal: attempt.signal,
+      });
+      if ([403, 404].includes(response.status)) {
+        const data = await response.json();
+        connection.hidden = true;
+        note(data.error);
+        return;
+      }
+      if (!response.ok) throw new Error('接続エラー');
+
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = '';
+      let watchdog;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (stopped || controller !== attempt) return;
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => attempt.abort(), 35_000);
+          pending += value;
+          let boundary = pending.indexOf('\n\n');
+          while (boundary !== -1) {
+            const event = pending.slice(0, boundary);
+            pending = pending.slice(boundary + 2);
+            if (event.startsWith('data: ')) {
+              render(JSON.parse(event.slice(6)));
+              if (!received) {
+                received = true;
+                clearTimeout(timeout);
+                setConnection('接続済み', true);
+              }
+            }
+            boundary = pending.indexOf('\n\n');
+          }
+        }
+      } finally {
+        clearTimeout(watchdog);
+        reader.releaseLock();
+      }
+    } catch {
+      attempt.abort();
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (!stopped && controller === attempt) {
+      setConnection('再接続中');
+      retry = setTimeout(connect, 1800);
+    }
+  }
+
+  function stopStream() {
+    stopped = true;
+    clearTimeout(retry);
+    controller?.abort();
+  }
+
+  window.addEventListener('pagehide', stopStream);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && stopped) {
+      stopped = false;
+      connect();
+    }
+  });
+  connect();
+
+  submit(byId('join-form'), async (fields) => {
+    render(await post(`${root}/join`, fields));
+    // Reconnect with the confirmed seat cookie.
+    stopStream();
+    stopped = false;
+    connect();
+  });
+
+  if (!host) return;
+
+  const invitation = new URL(`/join/${code}`, location.origin).href;
+  const hostLink = new URL(`/host/${code}#${secret}`, location.origin).href;
+  byId('invite-link').value = invitation;
+
+  async function copy(link, message) {
+    const status = byId('copy-status');
+    const fallback = byId('copy-fallback');
+    fallback.hidden = true;
+    status.hidden = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      status.textContent = message;
+    } catch {
+      status.textContent = '表示されたリンクを選択してコピーしてください。';
+      fallback.value = link;
+      fallback.hidden = false;
+      fallback.select();
+    }
+  }
+
+  byId('copy-invite').addEventListener('click', () => copy(invitation, '参加リンクをコピーしました。'));
+  byId('copy-host').addEventListener('click', () => copy(hostLink, '主催者用リンクをコピーしました。ご自身の控えとして保存してください。'));
+  byId('invite-link').addEventListener('click', (event) => event.target.select());
+
+  async function run(action, data = {}) {
+    if (busy) return;
+    const errorBox = byId('room-error');
+    busy = true;
+    errorBox.hidden = true;
+    actions();
+    try {
+      render(await post(`${root}/${action}`, data, secret));
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+    } finally {
+      busy = false;
+      actions();
+    }
+  }
+
+  const dialog = byId('confirm');
+  let pendingAction;
+  function confirm(action, label, message) {
+    if (busy || dialog.open) return;
+    pendingAction = action;
+    byId('confirm-title').textContent = label;
+    byId('confirm-action').textContent = label;
+    byId('confirm-message').textContent = message;
+    dialog.returnValue = '';
+    dialog.showModal();
+  }
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'confirm') run(pendingAction);
+  });
+  byId('start').addEventListener('click', () => confirm('start', 'ビンゴを開始', '参加受付を締め切り、抽選を開始します。'));
+  byId('draw').addEventListener('click', () => run('draw', { drawCount: state.draws.length }));
+  byId('finish').addEventListener('click', () => confirm('finish', '抽選を終了', '抽選を終了して、現在のビンゴ達成者を表示します。'));
+}
+
+if (roomPath) {
+  mountRoom(roomPath[1].toLowerCase() === 'host', roomPath[2].toUpperCase());
+} else {
+  mountHome();
+}
