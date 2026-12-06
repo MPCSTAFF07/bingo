@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f2e9">
-  <title>プレゼントビンゴ</title>
+  <meta name="theme-color" content="#164433">
+  <title>クリスマスビンゴ</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="header">
     <div class="wrap header-inner">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> PRESENT BINGO</a>
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> CHRISTMAS BINGO</a>
       <div class="header-tools">
         <button id="sound" class="sound-switch" type="button" aria-pressed="false" hidden>効果音 OFF</button>
         <span id="connection" class="connection" aria-live="polite" hidden></span>
@@ -24,11 +24,11 @@
   <template id="home">
     <div class="home-layout">
       <section class="home-copy">
-        <h1>プレゼント<span>ビンゴ</span></h1>
+        <h1>クリスマス<span>ビンゴ</span></h1>
         <p class="intro">抽選会を作成して、参加リンクを共有。</p>
         <form id="create-form" class="form">
           <label for="title">イベント名</label>
-          <input id="title" name="title" placeholder="プレゼント抽選会" maxlength="60" required>
+          <input id="title" name="title" placeholder="クリスマス抽選会" maxlength="60" required>
           <div id="create-key-field" class="extra-field" hidden>
             <label for="create-key">主催者用の作成キー</label>
             <input id="create-key" name="createKey" type="password" maxlength="200">
@@ -90,16 +90,21 @@
     <div id="game" class="game-layout" hidden>
       <div class="game-side">
         <section class="draw-panel" aria-labelledby="draw-title">
-          <h2 id="draw-title">最新の番号</h2>
-          <div id="ball" class="number-line" aria-live="polite">
-            <span id="ball-letter" class="ball-letter" hidden></span>
-            <span id="latest" class="latest">—</span>
+          <h2 id="draw-title">抽選ルーレット</h2>
+          <div id="roulette" class="roulette">
+            <div class="roulette-pointer" aria-hidden="true"></div>
+            <div id="wheel" class="roulette-wheel" aria-hidden="true"></div>
+            <div id="ball" class="number-line" aria-live="polite">
+              <span id="ball-letter" class="ball-letter" hidden></span>
+              <span id="latest" class="latest">—</span>
+            </div>
+            <span class="roulette-spinning" role="status" hidden>抽選中</span>
           </div>
           <span id="draw-count" class="draw-count"></span>
           <p id="draw-message" class="draw-message" hidden></p>
           <div id="controls" class="controls" hidden>
             <button id="start" class="button primary" type="button">ビンゴを開始</button>
-            <button id="draw" class="button primary" type="button" hidden>次の番号を引く</button>
+            <button id="draw" class="button primary" type="button" hidden>ルーレットを回す</button>
             <button id="finish" class="button finish" type="button" hidden>抽選を終了</button>
           </div>
         </section>

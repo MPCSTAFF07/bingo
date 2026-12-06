@@ -296,3 +296,117 @@ dialog p { margin: 10px 0 22px; color: var(--muted); line-height: 1.65; }
 @media (prefers-reduced-motion: reduce) {
   .card td.latest-mark { animation: none; }
 }
+
+/* Christmas palette and draw stage */
+:root {
+  --paper: #f8f1e5;
+  --surface: #fffaf0;
+  --ink: #182b24;
+  --muted: #526056;
+  --line: #d8cdb6;
+  --accent: #ebc778;
+  --green: #235c40;
+  --mark: #f6df9c;
+}
+.header {
+  background: #164433;
+  color: #fff7de;
+  border-bottom: 4px solid #d5a958;
+}
+.header .connection { color: #fff0c9; }
+.header .connection.live { color: #c1efc5; }
+.header .brand-mark { background: #9c343e; border-color: #e0bb72; }
+.ticket { background: #9c343e; }
+.ticket-header { color: #fff7de; border-color: #f4d28d; }
+.ticket-ball { background: #164433; }
+.draw-panel {
+  border-color: #d5a958;
+  background: radial-gradient(ellipse at 46% 42%, #2d6a51, #164433 55%, #102d23);
+}
+.roulette {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: min(100%, 280px);
+  aspect-ratio: 1;
+  margin-block: 7px;
+}
+.roulette::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#fff1b6 0deg 3deg, #b58445 3deg 12deg);
+  box-shadow: 0 0 24px #f1cd7d39, 0 6px 2px #091c15;
+}
+.roulette-wheel {
+  position: absolute;
+  inset: 6px;
+  border: 2px solid #5b371f;
+  border-radius: 50%;
+  box-shadow: inset 0 0 12px #301c1488;
+  background: repeating-conic-gradient(#9c343e 0deg 18deg, #286d50 18deg 36deg);
+}
+.roulette-wheel span {
+  position: absolute;
+  translate: -50% -50%;
+  width: 3ch;
+  text-align: center;
+  font-size: clamp(.62rem, 1.5vw, .79rem);
+  font-weight: 850;
+  color: #fff8e1;
+  text-shadow: 0 1px 3px #122722;
+}
+.roulette-wheel .selected { color: #252d21; background: #f8dfa0; text-shadow: none; border-radius: 3px; }
+.roulette-pointer {
+  position: absolute;
+  z-index: 2;
+  top: -9px;
+  left: 50%;
+  translate: -50% 0;
+  width: 19px;
+  height: 22px;
+  background: #fff0b8;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.roulette #ball, .roulette-spinning {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42%;
+  height: 42%;
+  aspect-ratio: 1;
+  border: 3px solid #ecd18a;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 24%, #fff8d4, #edcb7a 68%, #b88a45);
+  box-shadow: 0 4px 9px #10201888;
+  color: #213126;
+}
+.roulette #ball .latest { color: #213126; font-size: clamp(2.15rem, 5vw, 4.3rem); }
+.roulette #ball .ball-letter { font-size: clamp(.7rem, 1.5vw, 1.1rem); }
+.roulette.spinning #ball { visibility: hidden; }
+.roulette-spinning { font-size: clamp(.68rem, 2vw, .93rem); font-weight: 900; }
+.celebration[data-kind="bingo"] .celebration-message { background: linear-gradient(125deg, #8e2b39, #b64649); border-color: #f2d48a; color: #fff4d0; }
+.confetti i { background: #f5d476; }
+.confetti i:nth-child(4n + 1) { background: #ff747b; }
+.confetti i:nth-child(4n + 2) { background: #8cd5a1; }
+.confetti i:nth-child(4n + 3) { background: #fff4dc; }
+
+@media (max-width: 760px) {
+  .player-layout .draw-panel { grid-template-columns: minmax(0, 1fr) minmax(105px, 48%); }
+  .player-layout .roulette { grid-column: 2; grid-row: 1 / span 3; width: min(100%, 155px); margin-block: 4px; }
+  .player-layout .roulette #ball { width: 43%; border-width: 2px; }
+  .player-layout .roulette #ball .latest { font-size: clamp(1.25rem, 5.4vw, 2rem); }
+  .player-layout .roulette #ball .ball-letter { font-size: .58rem; }
+  .player-layout .roulette-wheel { inset: 4px; }
+  .player-layout .roulette-wheel span { font-size: .55rem; }
+  .player-layout .roulette-pointer { width: 13px; height: 15px; top: -5px; }
+}

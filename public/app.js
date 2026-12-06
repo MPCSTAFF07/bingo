@@ -50,7 +50,7 @@ function submit(form, callback) {
 
 function mountHome() {
   showTemplate('home');
-  byId('title').value = 'プレゼント抽選会';
+  byId('title').value = 'クリスマス抽選会';
   json('/api/config').then(({ requiresCreateKey }) => {
     byId('create-key-field').hidden = !requiresCreateKey;
     byId('create-key').required = requiresCreateKey;
@@ -167,6 +167,53 @@ function celebrate(kind, title, detail = '') {
   }, kind === 'bingo' ? 3300 : 2150);
 }
 
+function setWheel(draws, reveal = true) {
+  const last = draws.at(-1);
+  const called = new Set(draws.slice(0, -1));
+  const remaining = Array.from({ length: 75 }, (_, index) => index + 1).filter((number) => !called.has(number));
+  const step = 360 / remaining.length;
+  const wheel = byId('wheel');
+  const colors = ['#9c343e', '#194b37', '#b44948', '#286d50'];
+  const segments = remaining.map((number, index) => {
+    const color = reveal && number === last ? '#ebcc79' : colors[index % colors.length];
+    return `${color} ${index * step}deg ${(index + 1) * step}deg`;
+  });
+  wheel.style.backgroundImage = `conic-gradient(${segments.join(', ')})`;
+  const stride = Math.ceil(remaining.length / 20);
+  wheel.replaceChildren(...remaining.flatMap((number, index) => {
+    if (index % stride !== 0 && !(reveal && number === last)) return [];
+    const angle = (index + .5) * step * Math.PI / 180;
+    const label = document.createElement('span');
+    label.classList.toggle('selected', reveal && number === last);
+    label.textContent = number;
+    label.style.left = `${50 + Math.sin(angle) * 36}%`;
+    label.style.top = `${50 - Math.cos(angle) * 36}%`;
+    return [label];
+  }));
+  return last ? 360 - (remaining.indexOf(last) + .5) * step : 0;
+}
+
+async function spinWheel(draws) {
+  const wheel = byId('wheel');
+  const stage = byId('roulette');
+  const status = stage.querySelector('.roulette-spinning');
+  const target = setWheel(draws, false);
+  const rotation = 1080 + target;
+  stage.classList.add('spinning');
+  status.hidden = false;
+  try {
+    await wheel.animate([
+      { transform: 'rotate(0deg)' },
+      { transform: `rotate(${rotation}deg)` },
+    ], { duration: 2100, easing: 'cubic-bezier(.12,.68,.16,1)' }).finished;
+  } catch {
+    // A canceled visual still reveals the server's result.
+  } finally {
+    stage.classList.remove('spinning');
+    status.hidden = true;
+  }
+}
+
 function animateDraw() {
   if (reducedMotion.matches) return;
   const ball = byId('ball');
@@ -276,6 +323,7 @@ function mountRoom(host, code) {
 
   let state;
   let busy = false;
+  let pending;
 
   function actions() {
     if (!host || !state) return;
@@ -283,17 +331,38 @@ function mountRoom(host, code) {
     byId('start').hidden = phase !== 'lobby';
     byId('start').disabled = busy || !playerCount;
     byId('draw').hidden = phase !== 'playing';
-    byId('draw').disabled = busy;
+    byId('draw').disabled = busy || Boolean(pending);
     byId('finish').hidden = phase !== 'playing';
-    byId('finish').disabled = busy;
+    byId('finish').disabled = busy || Boolean(pending);
   }
 
   function render(next) {
     if (state && next.revision < state.revision) return;
+    if (pending) {
+      if (next.revision >= pending.revision) pending = next;
+      return;
+    }
+    const playsHere = state && (host || state.me);
+    if (playsHere && next.draws.length === state.draws.length + 1
+      && !reducedMotion.matches && !document.hidden && typeof byId('wheel').animate === 'function') {
+      pending = next;
+      actions();
+      byId('celebration').hidden = true;
+      spinWheel(next.draws).then(() => {
+        const revealed = pending;
+        pending = undefined;
+        if (byId('wheel')) present(revealed);
+      });
+      return;
+    }
+    present(next);
+  }
+
+  function present(next) {
     const previous = state;
     state = next;
     byId('room-title').textContent = state.title;
-    document.title = `${state.title} | プレゼントビンゴ`;
+    document.title = `${state.title} | クリスマスビンゴ`;
     byId('phase').textContent = phaseLabels[state.phase];
     byId('phase').dataset.phase = state.phase;
     byId('player-count').textContent = `${state.playerCount} 人参加`;
@@ -305,6 +374,11 @@ function mountRoom(host, code) {
     byId('join-message').hidden = state.phase !== 'lobby';
     if (joined && (!previous || next.revision !== previous.revision || Boolean(next.me) !== Boolean(previous.me))) {
       renderGame(state, host);
+      if (previous?.draws.length !== next.draws.length || (!host && !previous?.me)) {
+        const angle = setWheel(next.draws);
+        byId('wheel').style.transform = `rotate(${angle}deg)`;
+        for (const label of byId('wheel').children) label.style.rotate = `${-angle}deg`;
+      }
       if (previous && (host || previous.me)) {
         const drew = next.draws.length > previous.draws.length;
         const newWinners = next.winners.slice(previous.winners.length);
@@ -451,7 +525,7 @@ function mountRoom(host, code) {
   byId('invite-link').addEventListener('click', (event) => event.target.select());
 
   async function run(action, data = {}) {
-    if (busy) return;
+    if (busy || pending) return;
     const errorBox = byId('room-error');
     busy = true;
     errorBox.hidden = true;
