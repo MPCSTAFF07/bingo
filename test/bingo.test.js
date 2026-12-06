@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cardProgress, makeCard, roomView } from '../src/bingo.js';
+import { cardProgress, drawBall, makeCard, roomView } from '../src/bingo.js';
 import { makeServer } from '../src/server.js';
 
 test('カードの列ごとの番号範囲とFREE、リーチとビンゴを判定する', () => {
@@ -34,6 +34,21 @@ test('同じ抽選回でのビンゴは同順位になる', () => {
     ['1', 1, 55], ['2', 1, 55], ['0', 3, 71],
   ]);
   assert.equal(state.players, undefined);
+});
+
+test('景品が1個のときは同時にビンゴしても1人だけに割り当てる', () => {
+  const card = makeCard();
+  const last = card[0];
+  const room = {
+    phase: 'playing',
+    draws: Array.from({ length: 75 }, (_, index) => index + 1).filter((number) => number !== last),
+    players: ['Aki', 'Yuki'].map((name) => ({ name, card, winningDraw: null })),
+    prizes: [{ id: 'christmas', name: 'プレゼント', quantity: 1, remaining: 1 }],
+  };
+  drawBall(room);
+  assert.deepEqual(room.players.map(({ winningDraw }) => winningDraw), [75, 75]);
+  assert.equal(room.players.filter(({ prizeId }) => prizeId === 'christmas').length, 1);
+  assert.equal(room.prizes[0].remaining, 0);
 });
 
 async function start(dataDir, options) {
@@ -98,6 +113,26 @@ test('招待から抽選完了までを別々のブラウザセッションで�
   const startEarly = await post(`${room}/start`, {}, host);
   assert.equal(startEarly.status, 409);
 
+  const photo = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/'
+    + '2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/'
+    + 'xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z';
+  const prizeInput = { name: 'ギフト', quantity: 1, photo };
+  assert.equal((await post(`${room}/save-prize`, prizeInput)).status, 403);
+  assert.equal((await post(`${room}/save-prize`, { ...prizeInput, photo: 'aGVsbG8=' }, host)).status, 400);
+  const saved = await post(`${room}/save-prize`, prizeInput, host);
+  assert.equal(saved.status, 200);
+  const [prize] = (await saved.json()).prizes;
+  const image = await fetch(server.url + prize.imageUrl);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/jpeg');
+  assert.equal(Buffer.from(await image.arrayBuffer()).toString('base64'), photo);
+  const renamed = await post(`${room}/save-prize`, { id: prize.id, name: '赤いギフト', quantity: 1 }, host);
+  assert.equal((await renamed.json()).prizes[0].imageUrl, prize.imageUrl);
+  const extra = await post(`${room}/save-prize`, { name: '予備', quantity: 1, photo }, host);
+  const removed = (await extra.json()).prizes[1];
+  assert.equal((await post(`${room}/remove-prize`, { id: removed.id }, host)).status, 200);
+  assert.equal((await fetch(server.url + removed.imageUrl)).status, 404);
+
   const subscription = await fetch(`${room}/events`);
   const fromInvite = { Cookie: subscription.headers.get('Set-Cookie').split(';')[0] };
   const stream = events(subscription);
@@ -129,6 +164,7 @@ test('招待から抽選完了までを別々のブラウザセッションで�
   assert.equal((await post(`${room}/start`, {}, host)).status, 200);
   assert.equal((await nextEvent(stream)).phase, 'playing');
   assert.equal((await post(`${room}/join`, { name: 'Late' })).status, 409);
+  assert.equal((await post(`${room}/save-prize`, prizeInput, host)).status, 409);
 
   const simultaneous = await Promise.all([
     post(`${room}/draw`, { drawCount: 0 }, host),
@@ -151,6 +187,8 @@ test('招待から抽選完了までを別々のブラウザセッションで�
   assert.equal(new Set(result.draws).size, 75);
   assert.equal(result.phase, 'finished');
   assert.equal(result.winners.length, 2);
+  assert.equal(result.winners.filter(({ prizeId }) => prizeId === prize.id).length, 1);
+  assert.equal(result.prizes[0].remaining, 0);
   for (const winner of result.winners) {
     const card = winner.name === firstState.me.name ? firstState.me.card : secondState.me.card;
     assert.equal(cardProgress(card, new Set(result.draws.slice(0, winner.draw - 1))).winningCells.length, 0);
@@ -166,4 +204,7 @@ test('招待から抽選完了までを別々のブラウザセッションで�
   assert.deepEqual(restored.draws, result.draws);
   assert.deepEqual(restored.winners, result.winners);
   assert.deepEqual(restored.me.card, firstState.me.card);
+  assert.equal(restored.me.prizeId, result.winners.find(({ name }) => name === restored.me.name).prizeId);
+  const restoredImage = await fetch(reopened.url + prize.imageUrl);
+  assert.equal(Buffer.from(await restoredImage.arrayBuffer()).toString('base64'), photo);
 });

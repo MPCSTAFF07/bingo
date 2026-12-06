@@ -141,8 +141,50 @@ function clearCelebration() {
 
 const slotSymbols = ['🎁', '🔔', '🎄', '❄️', '⭐'];
 
-function fillReels(reels, animate, version) {
+function prizeIcon(prize) {
+  if (prize.imageUrl) {
+    const image = document.createElement('img');
+    image.src = prize.imageUrl;
+    image.alt = '';
+    image.decoding = 'async';
+    return image;
+  }
+  const gift = document.createElement('span');
+  gift.textContent = '🎁';
+  gift.setAttribute('aria-hidden', 'true');
+  return gift;
+}
+
+async function encodePrizePhoto(file) {
+  if (file.size > 12 * 1024 * 1024) throw new Error('写真は12MB以下にしてください。');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('JPG・PNG・WebP形式の写真を選んでください。');
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [.82, .62, .4]) {
+      const encoded = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+      if (encoded && encoded.length <= 273068) return encoded;
+    }
+  } finally {
+    bitmap.close();
+  }
+  throw new Error('写真を圧縮できませんでした。別の写真を選んでください。');
+}
+
+function fillReels(reels, animate, version, award, available) {
   reels.replaceChildren();
+  const options = available.length > 1 ? available : [...available, ...slotSymbols];
   const stops = [770, 1060, 1360];
   return Promise.allSettled(stops.map((duration, index) => {
     const reel = document.createElement('div');
@@ -152,12 +194,14 @@ function fillReels(reels, animate, version) {
     reel.append(strip);
     reels.append(reel);
     const symbols = animate
-      ? Array.from({ length: 16 + index * 4 }, (_, symbol) => slotSymbols[(symbol + index + 1) % slotSymbols.length])
+      ? Array.from({ length: 16 + index * 4 }, (_, symbol) => options[(symbol + index + 1) % options.length])
       : [];
-    symbols.push(slotSymbols[0]);
+    symbols.push(award ?? slotSymbols[0]);
     for (const symbol of symbols) {
       const cell = document.createElement('span');
-      cell.textContent = symbol;
+      cell.className = 'bingo-reel-cell';
+      if (typeof symbol === 'string') cell.textContent = symbol;
+      else cell.append(prizeIcon(symbol));
       strip.append(cell);
     }
     if (!animate) return;
@@ -173,7 +217,7 @@ function fillReels(reels, animate, version) {
   }));
 }
 
-async function celebrate(kind, title, detail = '') {
+async function celebrate(kind, title, detail = '', { award, available = [], showReels = true } = {}) {
   clearCelebration();
   const version = celebrationVersion;
   const overlay = byId('celebration');
@@ -186,11 +230,12 @@ async function celebrate(kind, title, detail = '') {
     && typeof overlay.animate === 'function';
   overlay.hidden = false;
   overlay.dataset.kind = kind;
-  reels.hidden = !bingo;
-  titleNode.textContent = bingo && animate ? '' : title;
-  detailNode.textContent = bingo && animate ? '' : detail;
-  if (bingo) {
-    await fillReels(reels, animate, version);
+  const hasReels = bingo && showReels;
+  reels.hidden = !hasReels;
+  titleNode.textContent = hasReels && animate ? '' : title;
+  detailNode.textContent = hasReels && animate ? '' : detail;
+  if (hasReels) {
+    await fillReels(reels, animate, version, award, available);
     if (version !== celebrationVersion || !overlay.isConnected) return;
     titleNode.textContent = title;
     detailNode.textContent = detail;
@@ -311,8 +356,35 @@ function renderCard(state) {
   byId('card-grid').replaceChildren(...rows);
 }
 
-function renderGame(state, host) {
-  const { phase, draws, winners } = state;
+function renderAwards(state, host, concealed) {
+  const prizes = new Map(state.prizes.map((prize) => [prize.id, prize]));
+  byId('winner-count').textContent = `${state.winners.length} 人`;
+  byId('winners-empty').hidden = state.winners.length > 0;
+  byId('winner-list').replaceChildren(...state.winners.map((winner) => {
+    const item = row(winner.name, `${winner.draw}球目 · ${drawLabel(winner.ball)}`, `${winner.rank}位`);
+    const prize = concealed.has(winner.name) ? null : prizes.get(winner.prizeId);
+    if (prize) {
+      const award = document.createElement('small');
+      award.textContent = prize.name;
+      item.querySelector('.result-name').append(award);
+    }
+    return item;
+  }));
+  if (!host) {
+    const prize = concealed.has(state.me.name) ? null : prizes.get(state.me.prizeId);
+    const personal = byId('personal-prize');
+    personal.hidden = !prize;
+    personal.replaceChildren();
+    if (prize) {
+      const label = document.createElement('strong');
+      label.textContent = `当選した景品　${prize.name}`;
+      personal.append(prizeIcon(prize), label);
+    }
+  }
+}
+
+function renderGame(state, host, concealed) {
+  const { phase, draws } = state;
   const last = draws.at(-1);
   byId('draw-count').textContent = `${draws.length} / 75 球`;
   byId('ball').dataset.letter = last ? drawLabel(last)[0] : '';
@@ -333,11 +405,7 @@ function renderGame(state, host) {
     return item;
   }));
 
-  byId('winner-count').textContent = `${winners.length} 人`;
-  byId('winners-empty').hidden = winners.length > 0;
-  byId('winner-list').replaceChildren(...winners.map((winner) => row(
-    winner.name, `${winner.draw}球目 · ${drawLabel(winner.ball)}`, `${winner.rank}位`,
-  )));
+  renderAwards(state, host, concealed);
 
   if (host) {
     byId('reach-count').textContent = `リーチ ${state.reachCount} 人`;
@@ -382,6 +450,46 @@ function mountRoom(host, code) {
   let busy = false;
   let pending;
   let bingoReveal;
+  let editedPrize;
+  const concealedAwards = new Set();
+
+  function renderPrizes() {
+    const editable = state.phase === 'lobby';
+    const prizes = state.prizes;
+    byId('prize-section').hidden = false;
+    byId('prize-form').hidden = !editable;
+    byId('prize-empty').hidden = prizes.length > 0;
+    byId('prize-stock').textContent = `残り ${prizes.reduce((total, prize) => total + prize.remaining, 0)} 個`;
+    const entries = prizes.map((prize) => {
+      const entry = document.createElement('li');
+      const icon = document.createElement('span');
+      icon.className = 'prize-thumb';
+      icon.append(prizeIcon(prize));
+      const name = document.createElement('strong');
+      name.textContent = prize.name;
+      const remaining = document.createElement('span');
+      remaining.className = 'count';
+      remaining.textContent = `${prize.remaining} / ${prize.quantity} 個`;
+      entry.append(icon, name, remaining);
+      if (editable) {
+        const controls = document.createElement('div');
+        controls.className = 'prize-controls';
+        for (const [action, label] of [['edit', '編集'], ['remove', '削除']]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'button secondary';
+          button.dataset.action = action;
+          button.dataset.id = prize.id;
+          button.textContent = label;
+          button.setAttribute('aria-label', `${prize.name}を${label}`);
+          controls.append(button);
+        }
+        entry.append(controls);
+      }
+      return entry;
+    });
+    byId('prize-list').replaceChildren(...entries);
+  }
 
   function actions() {
     if (!host || !state) return;
@@ -394,13 +502,24 @@ function mountRoom(host, code) {
     byId('finish').disabled = busy || Boolean(pending || bingoReveal);
   }
 
-  function announceBingo(detail) {
-    const reveal = celebrate('bingo', 'BINGO!', detail);
+  function announceBingo(detail, awardedTo, previous) {
+    const award = state.prizes.find(({ id }) => id === awardedTo.prizeId);
+    if (award) detail += `｜景品　${award.name}`;
+    else if (state.prizes.length > 0) detail += '｜景品は配布終了';
+    const available = award ? previous.prizes.filter(({ remaining }) => remaining > 0) : [];
+    const reveal = celebrate('bingo', 'BINGO!', detail, {
+      award, available, showReels: Boolean(award) || state.prizes.length === 0,
+    });
     bingoReveal = reveal;
     reveal.then(() => {
       if (bingoReveal !== reveal) return;
       bingoReveal = undefined;
-      if (byId('game')) actions();
+      concealedAwards.clear();
+      if (byId('game')) {
+        renderAwards(state, host, concealedAwards);
+        if (host) renderPrizes();
+        actions();
+      }
     });
   }
 
@@ -413,6 +532,11 @@ function mountRoom(host, code) {
     const playsHere = state && (host || state.me);
     if (playsHere && next.draws.length === state.draws.length + 1
       && !reducedMotion.matches && !document.hidden && typeof byId('wheel').animate === 'function') {
+      const newWinners = next.winners.slice(state.winners.length);
+      const prizeId = newWinners.find((winner) => winner.name === next.me?.name)?.prizeId
+        ?? newWinners.find((winner) => winner.prizeId)?.prizeId;
+      const art = next.prizes.find((prize) => prize.id === prizeId && prize.imageUrl);
+      if (art) new Image().src = art.imageUrl;
       pending = next;
       actions();
       clearCelebration();
@@ -441,7 +565,10 @@ function mountRoom(host, code) {
     byId('join-heading').textContent = state.phase === 'lobby' ? 'ビンゴに参加' : '参加受付は終了しました';
     byId('join-message').hidden = state.phase !== 'lobby';
     if (joined && (!previous || next.revision !== previous.revision || Boolean(next.me) !== Boolean(previous.me))) {
-      renderGame(state, host);
+      const newWinners = previous && (host || previous.me) ? next.winners.slice(previous.winners.length) : [];
+      for (const winner of newWinners) concealedAwards.add(winner.name);
+      renderGame(state, host, concealedAwards);
+      if (host && concealedAwards.size === 0) renderPrizes();
       if (previous?.draws.length !== next.draws.length || (!host && !previous?.me)) {
         const angle = setWheel(next.draws);
         byId('wheel').style.transform = `rotate(${angle}deg)`;
@@ -449,14 +576,13 @@ function mountRoom(host, code) {
       }
       if (previous && (host || previous.me)) {
         const drew = next.draws.length > previous.draws.length;
-        const newWinners = next.winners.slice(previous.winners.length);
         if (drew) animateDraw();
         if (next.me?.winningDraw && !previous.me?.winningDraw) {
-          announceBingo(`${next.me.name} さん、ビンゴ達成！`);
+          announceBingo(`${next.me.name} さん、ビンゴ達成！`, next.me, previous);
         } else if (newWinners.length) {
-          const names = newWinners.slice(0, 3).map(({ name }) => name).join('、');
-          const extra = newWinners.length > 3 ? ` ほか${newWinners.length - 3}人` : '';
-          announceBingo(`${names}${extra} がビンゴ達成！`);
+          const featured = newWinners.find((winner) => winner.prizeId) ?? newWinners[0];
+          const extra = newWinners.length > 1 ? ` ほか${newWinners.length - 1}人` : '';
+          announceBingo(`${featured.name} さん${extra}、ビンゴ達成！`, featured, previous);
         } else if (next.phase === 'playing' && previous.phase === 'lobby') {
           celebrate('start', 'START!', 'ビンゴ抽選を開始');
         } else if (next.phase === 'finished' && previous.phase === 'playing') {
@@ -568,6 +694,45 @@ function mountRoom(host, code) {
 
   if (!host) return;
 
+  const prizeForm = byId('prize-form');
+  function editPrize(prize) {
+    editedPrize = prize?.id;
+    prizeForm.reset();
+    if (prize) {
+      byId('prize-name').value = prize.name;
+      byId('prize-quantity').value = prize.quantity;
+      byId('prize-name').focus();
+    }
+    byId('prize-save').textContent = prize ? '変更を保存' : '景品を追加';
+    byId('prize-cancel').hidden = !prize;
+    prizeForm.querySelector('.form-error').hidden = true;
+  }
+  byId('prize-cancel').addEventListener('click', () => {
+    if (!busy) editPrize();
+  });
+  byId('prize-list').addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (!button || busy) return;
+    const prize = state.prizes.find(({ id }) => id === button.dataset.id);
+    if (!prize) return;
+    if (button.dataset.action === 'edit') editPrize(prize);
+    else if (await run('remove-prize', { id: prize.id }) && editedPrize === prize.id) editPrize();
+  });
+  submit(prizeForm, async (fields) => {
+    if (busy || state?.phase !== 'lobby') throw new Error('景品はビンゴ開始前に設定できます。');
+    busy = true;
+    actions();
+    try {
+      const input = { id: editedPrize, name: fields.name, quantity: Number(fields.quantity) };
+      if (fields.photo?.size) input.photo = await encodePrizePhoto(fields.photo);
+      render(await post(`${root}/save-prize`, input, secret));
+      editPrize();
+    } finally {
+      busy = false;
+      actions();
+    }
+  });
+
   const invitation = new URL(`/join/${code}`, location.origin).href;
   const hostLink = new URL(`/host/${code}#${secret}`, location.origin).href;
   byId('invite-link').value = invitation;
@@ -600,6 +765,7 @@ function mountRoom(host, code) {
     actions();
     try {
       render(await post(`${root}/${action}`, data, secret));
+      return true;
     } catch (error) {
       errorBox.textContent = error.message;
       errorBox.hidden = false;

@@ -87,6 +87,26 @@
       <input id="copy-fallback" type="url" aria-label="共有用リンク" readonly hidden>
     </section>
 
+    <section id="prize-section" class="panel prize-section" aria-labelledby="prize-title" hidden>
+      <div class="panel-heading">
+        <h2 id="prize-title">プレゼントの設定</h2>
+        <span id="prize-stock" class="count"></span>
+      </div>
+      <p id="prize-empty" class="empty">景品がまだ登録されていません。</p>
+      <ul id="prize-list" class="results"></ul>
+      <form id="prize-form" class="form prize-form">
+        <div><label for="prize-name">景品名</label>
+          <input id="prize-name" name="name" maxlength="40" required></div>
+        <div><label for="prize-quantity">個数</label>
+          <input id="prize-quantity" name="quantity" type="number" min="1" max="250" value="1" required></div>
+        <div><label for="prize-photo">景品の写真</label>
+          <input id="prize-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
+        <button id="prize-save" class="button primary" type="submit">景品を追加</button>
+        <button id="prize-cancel" class="button secondary" type="button" hidden>編集をやめる</button>
+        <p class="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
     <div id="game" class="game-layout" hidden>
       <div class="game-side">
         <section class="draw-panel" aria-labelledby="draw-title">
@@ -126,6 +146,7 @@
             <tbody id="card-grid"></tbody>
           </table>
           <p class="card-legend"><span></span> 抽選された番号は自動でマークされます。</p>
+          <div id="personal-prize" class="personal-prize" hidden></div>
         </section>
 
         <section class="panel winners" aria-labelledby="winners-title">

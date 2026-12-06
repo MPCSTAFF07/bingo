@@ -46,10 +46,22 @@ export function drawBall(room) {
   room.draws.push(number);
   called.add(number);
 
-  for (const player of room.players) {
-    if (player.winningDraw === null && cardProgress(player.card, called).winningCells.length) {
-      player.winningDraw = room.draws.length;
-    }
+  const newWinners = room.players.filter((player) =>
+    player.winningDraw === null && cardProgress(player.card, called).winningCells.length > 0);
+  for (const player of newWinners) player.winningDraw = room.draws.length;
+
+  const prizes = room.prizes ?? [];
+  let stock = prizes.reduce((total, prize) => total + prize.remaining, 0);
+  while (stock > 0 && newWinners.length > 0) {
+    const [winner] = newWinners.splice(randomInt(newWinners.length), 1);
+    let ticket = randomInt(stock);
+    const prize = prizes.find(({ remaining }) => {
+      ticket -= remaining;
+      return ticket < 0;
+    });
+    winner.prizeId = prize.id;
+    prize.remaining--;
+    stock--;
   }
   if (room.draws.length === BALL_COUNT) room.phase = 'finished';
 }
@@ -59,6 +71,7 @@ export function roomView(room) {
   const players = room.players.map((player) => ({
     name: player.name,
     winningDraw: player.winningDraw,
+    prizeId: player.prizeId ?? null,
     ...cardProgress(player.card, called),
   }));
   const winners = players.filter((player) => player.winningDraw !== null)
@@ -71,6 +84,7 @@ export function roomView(room) {
       rank,
       draw: winner.winningDraw,
       ball: room.draws[winner.winningDraw - 1],
+      prizeId: winner.prizeId,
     };
   });
 
@@ -83,6 +97,10 @@ export function roomView(room) {
     playerCount: players.length,
     reachCount: players.filter((player) => player.reach).length,
     winners: standings,
+    prizes: (room.prizes ?? []).map(({ id, name, quantity, remaining, photo }) => ({
+      id, name, quantity, remaining,
+      imageUrl: photo ? `/api/rooms/${room.code}/photos/${photo}` : null,
+    })),
   };
   const hostState = {
     ...publicState,

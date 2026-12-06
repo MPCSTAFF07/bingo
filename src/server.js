@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   BALL_COUNT, MAX_PLAYERS, ROOM_CODE, SECRET, makeSecret, hash, makeRoomCode,
   makeCard, drawBall, roomView,
@@ -14,6 +14,8 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
 ].map(([url, [file, mime]]) => [url, { body: readFileSync(join(project, 'public', file)), mime }]));
 const html = readFileSync(join(project, 'public', 'index.html'));
+const maxPhotoBytes = 200 * 1024;
+const maxPrizes = 30;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -31,7 +33,7 @@ function json(response, status, data, headers = {}) {
   response.end(JSON.stringify(data));
 }
 
-async function body(request) {
+async function body(request, limit = 4096) {
   if (request.headers['sec-fetch-site'] === 'cross-site'
     || request.headers['content-type']?.split(';', 1)[0] !== 'application/json') {
     throw new HttpError(415, 'この操作を受け付けられません。');
@@ -41,7 +43,7 @@ async function body(request) {
   const chunks = [];
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
-    if (length > 4096) {
+    if (length > limit) {
       request.resume();
       throw new HttpError(413, '入力が長すぎます。');
     }
@@ -58,6 +60,19 @@ async function body(request) {
     throw new HttpError(400, '入力を確認してください。');
   }
   return value;
+}
+
+function photoFrom(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    throw new HttpError(400, '景品の写真を読み込めません。');
+  }
+  const photo = Buffer.from(value, 'base64');
+  if (photo.length > maxPhotoBytes) throw new HttpError(413, '景品の写真は200KB以下にしてください。');
+  if (photo.length < 4 || photo[0] !== 0xff || photo[1] !== 0xd8 || photo[2] !== 0xff
+    || photo.at(-2) !== 0xff || photo.at(-1) !== 0xd9) {
+    throw new HttpError(400, '景品の写真はJPEG形式で保存してください。');
+  }
+  return photo;
 }
 
 function label(value, max, name) {
@@ -87,6 +102,55 @@ export function makeServer({
   const directory = resolve(dataDir);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const streams = new Map();
+
+  function photoPath(code, photo) {
+    return join(directory, `${code}-${photo}.jpg`);
+  }
+
+  function removePhoto(code, photo) {
+    if (!photo) return;
+    try {
+      rmSync(photoPath(code, photo), { force: true });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  function updatePrize(room, action, input) {
+    if (room.phase !== 'lobby') throw new HttpError(409, '景品はビンゴ開始前に設定してください。');
+    room.prizes ??= [];
+    const index = room.prizes.findIndex(({ id }) => id === input.id);
+
+    if (action === 'remove-prize') {
+      if (index === -1) throw new HttpError(404, '景品が見つかりません。');
+      const [removed] = room.prizes.splice(index, 1);
+      saveRoom(room);
+      removePhoto(room.code, removed.photo);
+      return;
+    }
+
+    if (input.id !== undefined && index === -1) throw new HttpError(404, '景品が見つかりません。');
+    if (index === -1 && room.prizes.length >= maxPrizes) throw new HttpError(409, '景品は30種類まで登録できます。');
+    const name = label(input.name, 40, '景品名');
+    const { quantity } = input;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 250) {
+      throw new HttpError(400, '個数は1〜250で入力してください。');
+    }
+    const previous = room.prizes[index];
+    const prize = {
+      id: previous?.id ?? randomUUID(),
+      name, quantity, remaining: quantity, photo: previous?.photo ?? null,
+    };
+    if (input.photo !== undefined) {
+      const bytes = photoFrom(input.photo);
+      prize.photo = randomUUID();
+      writeFileSync(photoPath(room.code, prize.photo), bytes, { flag: 'wx', mode: 0o600 });
+    }
+    if (previous) room.prizes[index] = prize;
+    else room.prizes.push(prize);
+    saveRoom(room);
+    if (previous?.photo !== prize.photo) removePhoto(room.code, previous?.photo);
+  }
 
   function seatCookie(code, secret) {
     const cookie = `bingo_seat=${secret}; Path=/api/rooms/${code}/; HttpOnly; SameSite=Strict; Max-Age=2592000`;
@@ -169,6 +233,23 @@ export function makeServer({
       if (path === '/api/config') {
         return json(response, 200, { requiresCreateKey: Boolean(createKey) });
       }
+      const photo = /^\/api\/rooms\/([A-F0-9]{12})\/photos\/([a-f0-9-]{36})$/.exec(path);
+      if (photo) {
+        const [, code, file] = photo;
+        if (!readRoom(code).prizes?.some((prize) => prize.photo === file)) {
+          throw new HttpError(404, '景品の写真が見つかりません。');
+        }
+        let bytes;
+        try {
+          bytes = readFileSync(photoPath(code, file));
+        } catch (error) {
+          if (error.code === 'ENOENT') throw new HttpError(404, '景品の写真が見つかりません。');
+          throw error;
+        }
+        response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' });
+        response.end(bytes);
+        return;
+      }
     }
 
     if (request.method === 'POST' && path === '/api/rooms') {
@@ -195,7 +276,7 @@ export function makeServer({
       return json(response, 201, { code: room.code, secret });
     }
 
-    const match = /^\/api\/rooms\/([A-F0-9]{12})\/(state|events|join|start|draw|finish)$/.exec(path);
+    const match = /^\/api\/rooms\/([A-F0-9]{12})\/(state|events|join|start|draw|finish|save-prize|remove-prize)$/.exec(path);
     if (!match) throw new HttpError(404, 'ページが見つかりません。');
     const [, code, action] = match;
     const bearer = request.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -225,7 +306,10 @@ export function makeServer({
       throw new HttpError(405, 'この操作を受け付けられません。');
     }
 
-    const input = await body(request);
+    if (action === 'save-prize' && !hostAuthorized(readRoom(code), bearer)) {
+      throw new HttpError(403, '主催者用リンクを開いてください。');
+    }
+    const input = await body(request, action === 'save-prize' ? Math.ceil(maxPhotoBytes / 3) * 4 + 4096 : undefined);
     // Read after the asynchronous body parse so every mutation starts from the latest saved state.
     const room = readRoom(code);
 
@@ -253,6 +337,10 @@ export function makeServer({
 
     if (!hostAuthorized(room, bearer)) throw new HttpError(403, '主催者用リンクを開いてください。');
     viewer.host = true;
+
+    if (action === 'save-prize' || action === 'remove-prize') {
+      updatePrize(room, action, input);
+    }
 
     if (action === 'start') {
       if (room.phase === 'lobby') {
