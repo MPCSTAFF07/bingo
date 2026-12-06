@@ -79,4 +79,4 @@ systemctl enable nginx
 systemctl reload-or-restart nginx
 curl -fsS --max-time 5 --resolve "$domain:80:127.0.0.1" "http://$domain/api/config" > /dev/null
 
-printf 'HTTPSを設定するには sudo certbot --nginx -d %s --redirect を実行してください。\n' "$domain"
+printf 'HTTPSを設定するには sudo bash deploy/enable-https.sh %s を実行してください。\n' "$domain"

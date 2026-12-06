@@ -45,8 +45,7 @@ npm start
   fi
   cd "$bingo_dir"
   sudo bash deploy/install-ec2.sh bingo.eggkingdom.com
-  sudo certbot --nginx -d bingo.eggkingdom.com --redirect
-  curl -fsS https://bingo.eggkingdom.com/api/config
+  sudo bash deploy/enable-https.sh bingo.eggkingdom.com
 )
 ```
 
@@ -58,7 +57,9 @@ sudo sed -n 's/^BINGO_CREATE_KEY=//p' /etc/present-bingo.env
 
 EC2の設定では、アプリはローカルの `127.0.0.1:18795` で待ち受け、Nginx経由で公開します。ルームは `/var/lib/present-bingo` に保存され、EC2内でサービスを再起動しても復元できます。動作ログは `sudo journalctl -u present-bingo -n 60 --no-pager` で確認できます。
 
-更新時はクローンした `bingo` ディレクトリで `git pull --ff-only && sudo bash deploy/install-ec2.sh bingo.eggkingdom.com` を実行します。作成キー、発行済みのルーム、CertbotによるNginx設定は引き継がれます。
+更新時はクローンした `bingo` ディレクトリで `git pull --ff-only && sudo bash deploy/install-ec2.sh bingo.eggkingdom.com` を実行します。作成キー、発行済みのルーム、HTTPS設定は引き継がれます。
+
+HTTPS設定では、認証ファイルのパスだけをHTTPで配信してから証明書を発行します。公開ドメインから認証ファイルを取得できない場合は、DNSのAレコードとプロキシ側のHTTPS転送設定を確認してください。
 
 ## インターネットから参加できるようにする
 
