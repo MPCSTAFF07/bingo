@@ -89,6 +89,7 @@ const sounds = {
   start: [392, 523, 659, 784],
   draw: [220, 294, 392, 587],
   reach: [523, 659, 880],
+  reel: [740],
   bingo: [523, 659, 784, 1047, 1319],
   finish: [784, 659, 523],
 };
@@ -128,19 +129,76 @@ function playEffect(kind) {
 }
 
 let celebrationTimer;
-function celebrate(kind, title, detail = '') {
+let celebrationVersion = 0;
+
+function clearCelebration() {
+  clearTimeout(celebrationTimer);
+  celebrationVersion++;
+  const overlay = byId('celebration');
+  if (overlay) overlay.hidden = true;
+  byId('confetti')?.replaceChildren();
+}
+
+const slotSymbols = ['🎁', '🔔', '🎄', '❄️', '⭐'];
+
+function fillReels(reels, animate, version) {
+  reels.replaceChildren();
+  const stops = [770, 1060, 1360];
+  return Promise.allSettled(stops.map((duration, index) => {
+    const reel = document.createElement('div');
+    const strip = document.createElement('div');
+    reel.className = 'bingo-reel';
+    strip.className = 'bingo-reel-strip';
+    reel.append(strip);
+    reels.append(reel);
+    const symbols = animate
+      ? Array.from({ length: 16 + index * 4 }, (_, symbol) => slotSymbols[(symbol + index + 1) % slotSymbols.length])
+      : [];
+    symbols.push(slotSymbols[0]);
+    for (const symbol of symbols) {
+      const cell = document.createElement('span');
+      cell.textContent = symbol;
+      strip.append(cell);
+    }
+    if (!animate) return;
+    const distance = (1 - 1 / symbols.length) * 100;
+    return strip.animate([
+      { transform: 'translateY(0%)' },
+      { transform: `translateY(-${distance}%)` },
+    ], { duration, easing: 'cubic-bezier(.19,.56,.24,1)', fill: 'forwards' }).finished.then(() => {
+      if (celebrationVersion !== version) return;
+      reel.classList.add('stopped');
+      playEffect('reel');
+    });
+  }));
+}
+
+async function celebrate(kind, title, detail = '') {
+  clearCelebration();
+  const version = celebrationVersion;
   const overlay = byId('celebration');
   const confetti = byId('confetti');
-  clearTimeout(celebrationTimer);
+  const reels = byId('bingo-reels');
+  const titleNode = byId('celebration-title');
+  const detailNode = byId('celebration-detail');
+  const bingo = kind === 'bingo';
+  const animate = !reducedMotion.matches && !document.hidden
+    && typeof overlay.animate === 'function';
   overlay.hidden = false;
   overlay.dataset.kind = kind;
-  byId('celebration-title').textContent = title;
-  byId('celebration-detail').textContent = detail;
-  confetti.replaceChildren();
-  if (!reducedMotion.matches) {
+  reels.hidden = !bingo;
+  titleNode.textContent = bingo && animate ? '' : title;
+  detailNode.textContent = bingo && animate ? '' : detail;
+  if (bingo) {
+    await fillReels(reels, animate, version);
+    if (version !== celebrationVersion || !overlay.isConnected) return;
+    titleNode.textContent = title;
+    detailNode.textContent = detail;
+  }
+  if (animate) {
     const message = overlay.querySelector('.celebration-message');
     message.getAnimations().forEach((animation) => animation.cancel());
-    message.animate([
+    (bingo ? titleNode : message).animate([
       { opacity: 0, transform: 'translateY(32px) scale(.6) rotate(-8deg)' },
       { opacity: 1, transform: 'translateY(-7px) scale(1.06) rotate(1deg)', offset: .68 },
       { opacity: 1, transform: 'none' },
@@ -162,8 +220,7 @@ function celebrate(kind, title, detail = '') {
   }
   playEffect(kind);
   celebrationTimer = setTimeout(() => {
-    overlay.hidden = true;
-    confetti.replaceChildren();
+    clearCelebration();
   }, kind === 'bingo' ? 3300 : 2150);
 }
 
@@ -324,6 +381,7 @@ function mountRoom(host, code) {
   let state;
   let busy = false;
   let pending;
+  let bingoReveal;
 
   function actions() {
     if (!host || !state) return;
@@ -331,9 +389,19 @@ function mountRoom(host, code) {
     byId('start').hidden = phase !== 'lobby';
     byId('start').disabled = busy || !playerCount;
     byId('draw').hidden = phase !== 'playing';
-    byId('draw').disabled = busy || Boolean(pending);
+    byId('draw').disabled = busy || Boolean(pending || bingoReveal);
     byId('finish').hidden = phase !== 'playing';
-    byId('finish').disabled = busy || Boolean(pending);
+    byId('finish').disabled = busy || Boolean(pending || bingoReveal);
+  }
+
+  function announceBingo(detail) {
+    const reveal = celebrate('bingo', 'BINGO!', detail);
+    bingoReveal = reveal;
+    reveal.then(() => {
+      if (bingoReveal !== reveal) return;
+      bingoReveal = undefined;
+      if (byId('game')) actions();
+    });
   }
 
   function render(next) {
@@ -347,7 +415,7 @@ function mountRoom(host, code) {
       && !reducedMotion.matches && !document.hidden && typeof byId('wheel').animate === 'function') {
       pending = next;
       actions();
-      byId('celebration').hidden = true;
+      clearCelebration();
       spinWheel(next.draws).then(() => {
         const revealed = pending;
         pending = undefined;
@@ -384,11 +452,11 @@ function mountRoom(host, code) {
         const newWinners = next.winners.slice(previous.winners.length);
         if (drew) animateDraw();
         if (next.me?.winningDraw && !previous.me?.winningDraw) {
-          celebrate('bingo', 'BINGO!', `${next.me.name} さん、ビンゴ達成！`);
+          announceBingo(`${next.me.name} さん、ビンゴ達成！`);
         } else if (newWinners.length) {
           const names = newWinners.slice(0, 3).map(({ name }) => name).join('、');
           const extra = newWinners.length > 3 ? ` ほか${newWinners.length - 3}人` : '';
-          celebrate('bingo', 'BINGO!', `${names}${extra} がビンゴ達成！`);
+          announceBingo(`${names}${extra} がビンゴ達成！`);
         } else if (next.phase === 'playing' && previous.phase === 'lobby') {
           celebrate('start', 'START!', 'ビンゴ抽選を開始');
         } else if (next.phase === 'finished' && previous.phase === 'playing') {
@@ -525,7 +593,7 @@ function mountRoom(host, code) {
   byId('invite-link').addEventListener('click', (event) => event.target.select());
 
   async function run(action, data = {}) {
-    if (busy || pending) return;
+    if (busy || pending || bingoReveal) return;
     const errorBox = byId('room-error');
     busy = true;
     errorBox.hidden = true;

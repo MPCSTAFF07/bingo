@@ -410,3 +410,53 @@ dialog p { margin: 10px 0 22px; color: var(--muted); line-height: 1.65; }
   .player-layout .roulette-wheel span { font-size: .55rem; }
   .player-layout .roulette-pointer { width: 13px; height: 15px; top: -5px; }
 }
+
+.bingo-reels {
+  --cell-size: clamp(48px, 15vw, 87px);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, var(--cell-size));
+  gap: clamp(4px, 1.7vw, 10px);
+  padding: clamp(6px, 2vw, 10px);
+  margin-block: 3px 5px;
+  border: 2px solid #f4d482;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #3b6746, #142b20);
+  box-shadow: 0 4px 0 #38171b, inset 0 0 0 2px #142b20;
+}
+.bingo-reel {
+  position: relative;
+  overflow: hidden;
+  height: var(--cell-size);
+  border: 2px solid #b18147;
+  border-radius: 4px;
+  background: #fff4d8;
+}
+.bingo-reel::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 7px 7px -7px #301e15bc, inset 0 -7px 7px -7px #301e15bc;
+  content: "";
+  pointer-events: none;
+}
+.bingo-reel.stopped {
+  border-color: #d9b45e;
+  background: #ffebad;
+}
+.bingo-reel-strip span {
+  display: grid;
+  place-items: center;
+  height: calc(var(--cell-size) - 4px);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: clamp(1.52rem, 8vw, 3rem);
+  line-height: 1;
+}
+.celebration[data-kind="bingo"] .celebration-message strong:empty,
+.celebration[data-kind="bingo"] .celebration-message > span:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .bingo-reel.stopped { animation: bingo-reel-stop 210ms ease-out; }
+}
+@keyframes bingo-reel-stop {
+  45% { transform: scale(1.07); box-shadow: 0 0 14px #f6d16b; }
+}
