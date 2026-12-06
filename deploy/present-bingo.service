@@ -13,7 +13,7 @@ Environment=PORT=18795
 Environment=BINGO_DATA_DIR=/var/lib/present-bingo
 Environment=BINGO_SECURE_COOKIES=1
 EnvironmentFile=/etc/present-bingo.env
-ExecStart=/usr/bin/node src/server.js
+ExecStart=/opt/present-bingo/node src/server.js
 Restart=on-failure
 RestartSec=2
 UMask=0077

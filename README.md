@@ -24,19 +24,26 @@ npm start
 
 ## 新規EC2で公開する
 
-1. AWSのEC2で **Ubuntu Server 24.04 LTS（64-bit x86）** を選択し、`t3.micro`、ストレージは `gp3 12 GiB` を初期設定にします。パブリックIPv4を有効にし、セキュリティグループでTCP 80・443は公開、TCP 22は「マイIP」のみにします。
+1. AWSのEC2で **Amazon Linux 2023** または **Ubuntu Server 24.04 LTS** の64-bit x86を選択し、`t3.micro`、ストレージは `gp3 12 GiB` を初期設定にします。パブリックIPv4を有効にし、セキュリティグループでTCP 80・443は公開、TCP 22は「マイIP」のみにします。
 2. DNSで `bingo.eggkingdom.com` のAレコードをEC2のパブリックIPv4に向けます。停止・起動後も同じIPを使う場合は、EC2にElastic IPを割り当て、そのIPでAレコードを設定します。
-3. 初回はPowerShellなどから `ssh -i ".\bingo-ec2.pem" ubuntu@EC2_PUBLIC_IPV4` で接続します。鍵ファイル名とIPアドレスはEC2の設定に合わせて置き換えてください。EC2上で以下を実行します。
+3. 初回はPowerShellなどから `ssh -i ".\bingo-ec2.pem" ec2-user@EC2_PUBLIC_IPV4` で接続します。UbuntuのSSHユーザー名は `ubuntu` です。鍵ファイル名とIPアドレスはEC2の設定に合わせて置き換えてください。EC2上で以下を実行します。
 
 ```sh
 (
   set -e
-  sudo apt-get update
-  sudo apt-get install -y git
-  if [ ! -d bingo ]; then
-    git clone https://github.com/MPCSTAFF07/bingo.git
+  . /etc/os-release
+  case "$ID:$VERSION_ID" in
+    amzn:2023) sudo dnf install -y git ;;
+    ubuntu:24.04) sudo apt-get update && sudo apt-get install -y git ;;
+    *) printf '対応OSはAmazon Linux 2023とUbuntu 24.04 LTSです。\n' >&2; exit 1 ;;
+  esac
+  bingo_dir="$HOME/bingo"
+  if [ -d "$bingo_dir/.git" ]; then
+    git -C "$bingo_dir" pull --ff-only
+  else
+    git clone https://github.com/MPCSTAFF07/bingo.git "$bingo_dir"
   fi
-  cd bingo
+  cd "$bingo_dir"
   sudo bash deploy/install-ec2.sh bingo.eggkingdom.com
   sudo certbot --nginx -d bingo.eggkingdom.com --redirect
   curl -fsS https://bingo.eggkingdom.com/api/config

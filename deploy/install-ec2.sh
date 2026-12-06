@@ -14,27 +14,36 @@ fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 . /etc/os-release
-if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 ]]; then
-    printf 'Ubuntu 24.04 LTSのEC2で実行してください。\n' >&2
-    exit 1
-fi
-
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y ca-certificates curl openssl nginx certbot python3-certbot-nginx
-if ! /usr/bin/node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 22 ? 1 : 0)' 2>/dev/null; then
-    node_setup=$(mktemp)
-    trap 'rm -f -- "$node_setup"' EXIT
-    curl -fsSL https://deb.nodesource.com/setup_24.x -o "$node_setup"
-    bash "$node_setup"
-    apt-get install -y nodejs
-    rm -f -- "$node_setup"
-    trap - EXIT
-fi
-/usr/bin/node -e 'if (Number(process.versions.node.split(".")[0]) < 22) throw new Error("Node.js 22+ is required")'
+case "$ID:$VERSION_ID" in
+    amzn:2023)
+        dnf install -y ca-certificates openssl nginx certbot python3-certbot-nginx nodejs24
+        node_binary=/usr/bin/node-24
+        ;;
+    ubuntu:24.04)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y ca-certificates curl openssl nginx certbot python3-certbot-nginx
+        node_binary=/usr/bin/node
+        if ! "$node_binary" -e 'process.exit(Number(process.versions.node.split(".")[0]) < 22 ? 1 : 0)' 2>/dev/null; then
+            node_setup=$(mktemp)
+            trap 'rm -f -- "$node_setup"' EXIT
+            curl -fsSL https://deb.nodesource.com/setup_24.x -o "$node_setup"
+            bash "$node_setup"
+            apt-get install -y nodejs
+            rm -f -- "$node_setup"
+            trap - EXIT
+        fi
+        ;;
+    *)
+        printf '%sで実行されました。対応OSはAmazon Linux 2023とUbuntu 24.04 LTSです。\n' "${PRETTY_NAME:-$ID}" >&2
+        exit 1
+        ;;
+esac
+"$node_binary" -e 'if (Number(process.versions.node.split(".")[0]) < 22) throw new Error("Node.js 22+ is required")'
 
 app_dir=/opt/present-bingo
 install -d -m 755 "$app_dir/src" "$app_dir/public"
+ln -sfn -- "$node_binary" "$app_dir/node"
 install -m 644 package.json "$app_dir/"
 install -m 644 src/bingo.js src/server.js "$app_dir/src/"
 install -m 644 public/app.js public/index.html public/style.css "$app_dir/public/"
