@@ -1,0 +1,23 @@
+[Unit]
+Description=Present Bingo
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=present-bingo
+StateDirectoryMode=0700
+WorkingDirectory=/opt/present-bingo
+Environment=HOST=127.0.0.1
+Environment=PORT=18795
+Environment=BINGO_DATA_DIR=/var/lib/present-bingo
+Environment=BINGO_SECURE_COOKIES=1
+EnvironmentFile=/etc/present-bingo.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=2
+UMask=0077
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

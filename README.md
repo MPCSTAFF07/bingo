@@ -22,6 +22,37 @@ npm start
 
 1ルームにつき250人まで入室できます。同じブラウザで参加リンクを開き直すと、発行済みのカードが表示されます。参加者には同じブラウザでの再入室を案内してください。ニックネーム参加のため、別端末や別ブラウザからの複数参加は主催者が参加者一覧で確認できます。
 
+## 新規EC2で公開する
+
+1. AWSのEC2で **Ubuntu Server 24.04 LTS（64-bit x86）** を選択し、`t3.micro`、ストレージは `gp3 12 GiB` を初期設定にします。パブリックIPv4を有効にし、セキュリティグループでTCP 80・443は公開、TCP 22は「マイIP」のみにします。
+2. DNSで `bingo.eggkingdom.com` のAレコードをEC2のパブリックIPv4に向けます。停止・起動後も同じIPを使う場合は、EC2にElastic IPを割り当て、そのIPでAレコードを設定します。
+3. 初回はPowerShellなどから `ssh -i ".\bingo-ec2.pem" ubuntu@EC2_PUBLIC_IPV4` で接続します。鍵ファイル名とIPアドレスはEC2の設定に合わせて置き換えてください。EC2上で以下を実行します。
+
+```sh
+(
+  set -e
+  sudo apt-get update
+  sudo apt-get install -y git
+  if [ ! -d bingo ]; then
+    git clone https://github.com/MPCSTAFF07/bingo.git
+  fi
+  cd bingo
+  sudo bash deploy/install-ec2.sh bingo.eggkingdom.com
+  sudo certbot --nginx -d bingo.eggkingdom.com --redirect
+  curl -fsS https://bingo.eggkingdom.com/api/config
+)
+```
+
+HTTPSで `{"requiresCreateKey":true}` が返ったら、[https://bingo.eggkingdom.com](https://bingo.eggkingdom.com) を開き、次のコマンドで表示した主催者用の作成キーを入力します。参加者に共有するのは、ルームを作成したあとに発行される「参加リンク」です。
+
+```sh
+sudo sed -n 's/^BINGO_CREATE_KEY=//p' /etc/present-bingo.env
+```
+
+EC2の設定では、アプリはローカルの `127.0.0.1:18795` で待ち受け、Nginx経由で公開します。ルームは `/var/lib/present-bingo` に保存され、EC2内でサービスを再起動しても復元できます。動作ログは `sudo journalctl -u present-bingo -n 60 --no-pager` で確認できます。
+
+更新時はクローンした `bingo` ディレクトリで `git pull --ff-only && sudo bash deploy/install-ec2.sh bingo.eggkingdom.com` を実行します。作成キー、発行済みのルーム、CertbotによるNginx設定は引き継がれます。
+
 ## インターネットから参加できるようにする
 
 VPSなどでNode.jsを起動し、公開HTTPSのURLで主催者画面を開いてください。そのURLと同じドメインの参加リンクが発行されます。ビンゴの進行を同期するNode.jsサーバーが必要です。
