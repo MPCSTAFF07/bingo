@@ -50,12 +50,19 @@ if [[ ! -s "$cert_dir/privkey.pem" ]] || ! openssl x509 -checkend 86400 -noout -
     printf '%s' "${probe##*/}" > "$probe"
     chmod 644 "$probe"
     probe_url="http://$domain/.well-known/acme-challenge/${probe##*/}"
-    local_body=$(curl -fsS --max-time 8 --resolve "$domain:80:127.0.0.1" "$probe_url" || true)
-    public_body=$(curl -sS --max-time 10 "$probe_url" || true)
-    if [[ "$local_body" != "${probe##*/}" || "$public_body" != "${probe##*/}" ]]; then
-        printf 'ACME確認ファイルをHTTPで取得できませんでした。%s のDNSとHTTP転送設定を確認してください。\n' "$domain" >&2
-        curl -sSI --max-time 8 "$probe_url" >&2 || true
+    local_body=$(curl -fsS --noproxy '*' --max-time 8 --resolve "$domain:80:127.0.0.1" "$probe_url" || true)
+    if [[ "$local_body" != "${probe##*/}" ]]; then
+        printf 'EC2内のNginxからACME確認ファイルを取得できませんでした。\n' >&2
         exit 1
+    fi
+    if public_body=$(curl -sS --noproxy '*' --max-time 5 "$probe_url"); then
+        if [[ "$public_body" != "${probe##*/}" ]]; then
+            printf '%s がACME確認ファイルを返しません。DNSとHTTP転送設定を確認してください。\n' "$domain" >&2
+            curl -sSI --noproxy '*' --max-time 5 "$probe_url" >&2 || true
+            exit 1
+        fi
+    else
+        printf 'EC2から公開URLに接続できなかったため、Let’s Encrypt側で到達性を確認します。\n' >&2
     fi
     certbot certonly --webroot -w "$webroot" --cert-name "$domain" -d "$domain"
 fi
@@ -73,5 +80,5 @@ elif systemctl cat certbot.timer > /dev/null 2>&1; then
     systemctl enable --now certbot.timer
 fi
 
-curl -fsS --max-time 10 "https://$domain/api/config"
+curl -fsS --noproxy '*' --max-time 10 --resolve "$domain:443:127.0.0.1" "https://$domain/api/config"
 printf '\n'

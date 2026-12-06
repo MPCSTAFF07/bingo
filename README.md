@@ -49,7 +49,7 @@ npm start
 )
 ```
 
-HTTPSで `{"requiresCreateKey":true}` が返ったら、[https://bingo.eggkingdom.com](https://bingo.eggkingdom.com) を開き、次のコマンドで表示した主催者用の作成キーを入力します。参加者に共有するのは、ルームを作成したあとに発行される「参加リンク」です。
+EC2内のHTTPS確認で `{"requiresCreateKey":true}` が返ったら、手元のPCやスマホから [https://bingo.eggkingdom.com](https://bingo.eggkingdom.com) を開き、次のコマンドで表示した主催者用の作成キーを入力します。参加者に共有するのは、ルームを作成したあとに発行される「参加リンク」です。
 
 ```sh
 sudo sed -n 's/^BINGO_CREATE_KEY=//p' /etc/present-bingo.env
@@ -59,7 +59,7 @@ EC2の設定では、アプリはローカルの `127.0.0.1:18795` で待ち受�
 
 更新時はクローンした `bingo` ディレクトリで `git pull --ff-only && sudo bash deploy/install-ec2.sh bingo.eggkingdom.com` を実行します。作成キー、発行済みのルーム、HTTPS設定は引き継がれます。
 
-HTTPS設定では、認証ファイルのパスだけをHTTPで配信してから証明書を発行します。公開ドメインから認証ファイルを取得できない場合は、DNSのAレコードとプロキシ側のHTTPS転送設定を確認してください。
+HTTPS設定では、認証ファイルのパスだけをHTTPで配信してから証明書を発行します。Let’s Encryptからアクセスできない場合は、DNSのAレコード、EC2のセキュリティグループでのTCP 80番、プロキシ側のHTTPS転送設定を確認してください。
 
 ## インターネットから参加できるようにする
 
