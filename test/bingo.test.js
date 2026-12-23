@@ -189,6 +189,18 @@ test('招待から抽選完了までを別々のブラウザセッションで�
   assert.equal(result.winners.length, 2);
   assert.equal(result.winners.filter(({ prizeId }) => prizeId === prize.id).length, 1);
   assert.equal(result.prizes[0].remaining, 0);
+  const awarded = result.winners.find(({ prizeId }) => prizeId === prize.id);
+  const giftUrl = 'https://example.com/gift/private-123?key=one';
+  const request = { name: awarded.name, url: giftUrl };
+  assert.equal((await post(`${room}/gift-link`, request, fromInvite)).status, 403);
+  assert.equal((await post(`${room}/gift-link`, { ...request, url: 'javascript:alert(1)' }, host)).status, 400);
+  const attached = await post(`${room}/gift-link`, request, host);
+  assert.equal(attached.status, 200);
+  assert.equal(attached.headers.get('cache-control'), 'no-store');
+  assert.equal((await attached.json()).url, giftUrl);
+  const publicState = await fetch(`${room}/state`, { headers: fromInvite }).then((response) => response.text());
+  assert.equal(publicState.includes('private-123'), false);
+  assert.equal((await post(`${room}/gift-link`, { name: awarded.name }, fromInvite)).status, 403);
   for (const winner of result.winners) {
     const card = winner.name === firstState.me.name ? firstState.me.card : secondState.me.card;
     assert.equal(cardProgress(card, new Set(result.draws.slice(0, winner.draw - 1))).winningCells.length, 0);
@@ -204,6 +216,8 @@ test('招待から抽選完了までを別々のブラウザセッションで�
   assert.deepEqual(restored.draws, result.draws);
   assert.deepEqual(restored.winners, result.winners);
   assert.deepEqual(restored.me.card, firstState.me.card);
+  const restoredLink = await post(`${reopened.url}/api/rooms/${code}/gift-link`, { name: awarded.name }, host);
+  assert.equal((await restoredLink.json()).url, giftUrl);
   assert.equal(restored.me.prizeId, result.winners.find(({ name }) => name === restored.me.name).prizeId);
   const restoredImage = await fetch(reopened.url + prize.imageUrl);
   assert.equal(Buffer.from(await restoredImage.arrayBuffer()).toString('base64'), photo);

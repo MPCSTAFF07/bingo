@@ -276,7 +276,7 @@ export function makeServer({
       return json(response, 201, { code: room.code, secret });
     }
 
-    const match = /^\/api\/rooms\/([A-F0-9]{12})\/(state|events|join|start|draw|finish|save-prize|remove-prize)$/.exec(path);
+    const match = /^\/api\/rooms\/([A-F0-9]{12})\/(state|events|join|start|draw|finish|save-prize|remove-prize|gift-link)$/.exec(path);
     if (!match) throw new HttpError(404, 'ページが見つかりません。');
     const [, code, action] = match;
     const bearer = request.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -337,6 +337,34 @@ export function makeServer({
 
     if (!hostAuthorized(room, bearer)) throw new HttpError(403, '主催者用リンクを開いてください。');
     viewer.host = true;
+
+    if (action === 'gift-link') {
+      const winner = room.players.find(({ name, prizeId }) => name === input.name && prizeId);
+      if (!winner) throw new HttpError(404, '景品が当選した参加者が見つかりません。');
+
+      if (input.url !== undefined) {
+        if (typeof input.url !== 'string' || input.url.length > 3500) {
+          throw new HttpError(400, 'ギフトURLは3500文字以内で入力してください。');
+        }
+        const value = input.url.trim();
+        let url = '';
+        if (value) {
+          const parsed = URL.canParse(value) ? new URL(value) : null;
+          if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password || /\s/.test(value)) {
+            throw new HttpError(400, '購入先から発行されたHTTPSのギフトURLを入力してください。');
+          }
+          url = value;
+          if (room.players.some((player) => player !== winner && player.giftLink
+            && new URL(player.giftLink).href === parsed.href)) {
+            throw new HttpError(409, 'このギフトURLは別の当選者に登録済みです。');
+          }
+        }
+        if (url) winner.giftLink = url;
+        else delete winner.giftLink;
+        saveRoom(room);
+      }
+      return json(response, 200, { url: winner.giftLink ?? '' });
+    }
 
     if (action === 'save-prize' || action === 'remove-prize') {
       updatePrize(room, action, input);

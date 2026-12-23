@@ -196,6 +196,13 @@ dialog::backdrop { background: rgb(29 33 29 / .53); }
 dialog h2 { font-size: 1.15rem; }
 dialog p { margin: 10px 0 22px; color: var(--muted); line-height: 1.65; }
 .dialog-actions { display: flex; justify-content: end; gap: 8px; }
+#gift-dialog .dialog-actions { flex-wrap: wrap; }
+#gift-status { min-height: 1.5em; margin: 0; font-size: .85rem; }
+.winner-gift { min-height: 34px; padding: 5px 9px; }
+@media (max-width: 420px) {
+  #winner-list li { flex-wrap: wrap; }
+  .winner-gift { margin-left: auto; }
+}
 
 @media (max-width: 760px) {
   .wrap { width: calc(100% - 32px); }

@@ -367,6 +367,14 @@ function renderAwards(state, host, concealed) {
       const award = document.createElement('small');
       award.textContent = prize.name;
       item.querySelector('.result-name').append(award);
+      if (host) {
+        const gift = document.createElement('button');
+        gift.type = 'button';
+        gift.className = 'button secondary winner-gift';
+        gift.dataset.winner = winner.name;
+        gift.textContent = '景品リンク';
+        item.append(gift);
+      }
     }
     return item;
   }));
@@ -693,6 +701,85 @@ function mountRoom(host, code) {
   });
 
   if (!host) return;
+
+  const giftDialog = byId('gift-dialog');
+  const giftInput = byId('gift-link');
+  const giftStatus = byId('gift-status');
+  const giftCopy = byId('gift-copy');
+  const giftSave = byId('gift-save');
+  let giftOperation;
+
+  function refreshGiftControls() {
+    const ready = giftOperation?.ready === true;
+    giftInput.disabled = !ready;
+    giftSave.disabled = !ready || giftInput.value === giftOperation?.saved;
+    giftCopy.disabled = !ready || !giftOperation?.saved || giftInput.value !== giftOperation.saved;
+  }
+
+  byId('winner-list').addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-winner]');
+    if (!button || giftDialog.open) return;
+    const winner = state.winners.find(({ name }) => name === button.dataset.winner);
+    const prize = state.prizes.find(({ id }) => id === winner?.prizeId);
+    if (!prize) return;
+    const operation = { name: winner.name, ready: false, saved: '' };
+    giftOperation = operation;
+    byId('gift-winner').textContent = `${winner.name} さん｜${prize.name}`;
+    giftInput.value = '';
+    giftStatus.textContent = '読み込み中…';
+    refreshGiftControls();
+    giftDialog.showModal();
+    try {
+      const result = await post(`${root}/gift-link`, { name: operation.name }, secret);
+      if (giftOperation !== operation) return;
+      giftInput.value = operation.saved = result.url;
+      operation.ready = true;
+      giftStatus.textContent = result.url ? 'コピーして当選者のDMに貼り付けられます。' : '受け取りURLを登録してください。';
+      refreshGiftControls();
+    } catch (error) {
+      if (giftOperation === operation) giftStatus.textContent = error.message;
+    }
+  });
+  byId('gift-close').addEventListener('click', () => giftDialog.close());
+  giftDialog.addEventListener('close', () => {
+    if (giftDialog.open) return;
+    giftOperation = undefined;
+    giftInput.value = '';
+  });
+  giftInput.addEventListener('input', refreshGiftControls);
+  byId('gift-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const operation = giftOperation;
+    if (!operation?.ready || giftSave.disabled) return;
+    const value = giftInput.value;
+    operation.ready = false;
+    refreshGiftControls();
+    try {
+      const result = await post(`${root}/gift-link`, { name: operation.name, url: value }, secret);
+      if (giftOperation !== operation) return;
+      giftInput.value = operation.saved = result.url;
+      giftStatus.textContent = result.url ? '保存しました。リンクをコピーできます。' : 'リンクの登録を解除しました。';
+    } catch (error) {
+      if (giftOperation === operation) giftStatus.textContent = error.message;
+    } finally {
+      if (giftOperation === operation) {
+        operation.ready = true;
+        refreshGiftControls();
+      }
+    }
+  });
+  giftCopy.addEventListener('click', async () => {
+    const operation = giftOperation;
+    if (giftCopy.disabled || !operation?.saved) return;
+    try {
+      await navigator.clipboard.writeText(operation.saved);
+      if (giftOperation === operation) giftStatus.textContent = 'リンクをコピーしました。';
+    } catch {
+      if (giftOperation !== operation) return;
+      giftInput.select();
+      giftStatus.textContent = '選択したURLをコピーしてください。';
+    }
+  });
 
   const prizeForm = byId('prize-form');
   function editPrize(prize) {

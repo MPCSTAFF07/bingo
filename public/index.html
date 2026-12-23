@@ -172,6 +172,20 @@
       </div>
     </div>
 
+    <dialog id="gift-dialog" aria-labelledby="gift-title">
+      <h2 id="gift-title">景品の受け取りリンク</h2>
+      <p id="gift-winner"></p>
+      <form id="gift-form" class="form">
+        <label for="gift-link">購入先が発行したギフトURL</label>
+        <input id="gift-link" name="url" type="url" maxlength="3500" autocomplete="off" spellcheck="false">
+        <p id="gift-status" role="status"></p>
+        <div class="dialog-actions">
+          <button id="gift-close" class="button secondary" type="button">閉じる</button>
+          <button id="gift-copy" class="button secondary" type="button" disabled>リンクをコピー</button>
+          <button id="gift-save" class="button primary" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="confirm">
       <form method="dialog">
         <h2 id="confirm-title"></h2>
